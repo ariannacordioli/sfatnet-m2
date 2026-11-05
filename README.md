@@ -1,5 +1,18 @@
 # sfatnet-m2
 
+## Installazione
+
+conda env create -f environment.yml
+conda activate sfatnet
+
+# torch va installato a parte, in base all'hardware:
+# CPU:       python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+# GPU CUDA:  python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+
+python -m pip install -r requirements.txt
+
+## Project Structure
+
 ```text
 sfatnet-m2/
 ├── README.md                  # setup, comandi per riprodurre, risultati
