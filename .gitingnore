@@ -1,0 +1,26 @@
+# dati e output pesanti
+data/raw/*
+data/processed/*
+data/manifests/*
+outputs/
+*.pt
+*.pth
+*.ckpt
+*.flac
+*.wav
+*.npy
+
+# mantieni la struttura delle cartelle
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/manifests/.gitkeep
+
+# python / ambienti / editor
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+.vscode/
+.DS_Store
+wandb/
+runs/
