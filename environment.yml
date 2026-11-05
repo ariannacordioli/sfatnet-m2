@@ -4,4 +4,3 @@ channels:
 dependencies:
   - python=3.10
   - ffmpeg
-prefix: /Users/arianna/anaconda3/envs/sfatnet
