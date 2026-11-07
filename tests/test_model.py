@@ -5,6 +5,10 @@ from sfatnet.models.sfatnet4 import SFATNet4
 
 def test_model():
     cfg = load_config("configs/baseline.yaml")
+    # interruttori dei gap: i default devono riprodurre il paper
+    assert cfg.augment.enabled is False
+    assert cfg.voicing.num_classes == 2
+
     m = SFATNet4(cfg)
     n = sum(p.numel() for p in m.parameters()) / 1e6
     print(f"parametri: {n:.2f} M (paper: 41.8 M)")

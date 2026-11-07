@@ -1,3 +1,5 @@
+import warnings
+warnings.filterwarnings("ignore", message=".*less than two periods.*")
 import numpy as np
 import librosa
 import parselmouth

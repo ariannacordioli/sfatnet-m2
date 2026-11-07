@@ -19,9 +19,15 @@ f_lo: [60.0, 200.0, 800.0]     # [F0, F1, F2] in Hz
 f_hi: [400.0, 850.0, 2700.0]
 
 batch_size: 256
+micro_batch: 128      # gradient accumulation: 2 x 128 = 256 (T4 da 16 GB)
 lr: 1.0e-4
 epochs: 100
 es_patience: 20
 lr_patience: 10
 loss_w: [1.0, 0.3, 0.3]        # BCE(P), BCE(V), MSE(F)
 seed: 0
+# interruttori per i gap: i default riproducono il comportamento del paper
+augment:
+  enabled: false      # gap 1: augmentation (codec, rumore) solo nel training
+voicing:
+  num_classes: 2      # gap 2: 2 = voiced/unvoiced (paper); 3 = voiced/unvoiced/silenzio
