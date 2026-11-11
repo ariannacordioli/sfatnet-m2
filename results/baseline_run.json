@@ -1,0 +1,65 @@
+{
+  "args": {
+    "config": "configs/baseline.yaml",
+    "manifest": "data/manifests/train_dev.csv",
+    "labels": "data/processed/train_dev",
+    "out": "outputs/baseline",
+    "workers": 8,
+    "epochs": null,
+    "amp": true
+  },
+  "config": {
+    "sr": 16000,
+    "n_fft": 512,
+    "hop": 256,
+    "n_samples": 33024,
+    "L": 128,
+    "M": 256,
+    "trim_db": 30,
+    "D": 512,
+    "enc_layers": 8,
+    "enc_heads": 8,
+    "enc_head_dim": 64,
+    "mlp_dim": 1024,
+    "p_layers": 4,
+    "p_heads": 6,
+    "p_head_dim": 64,
+    "pool_heads": 4,
+    "f_lo": [
+      60.0,
+      200.0,
+      800.0
+    ],
+    "f_hi": [
+      400.0,
+      850.0,
+      2700.0
+    ],
+    "batch_size": 256,
+    "micro_batch": 128,
+    "lr": 0.0001,
+    "epochs": 100,
+    "es_patience": 20,
+    "lr_patience": 10,
+    "loss_w": [
+      1.0,
+      0.3,
+      0.3
+    ],
+    "seed": 0,
+    "augment": {
+      "enabled": false
+    },
+    "voicing": {
+      "num_classes": 2
+    }
+  },
+  "git": "92e5851",
+  "git_dirty": false,
+  "torch": "2.5.1+cu121",
+  "gpu": "Tesla T4",
+  "n_train_real": 45038,
+  "n_train_fake": 245939,
+  "n_train_after_oversampling": 491878,
+  "n_val": 32330
+}
