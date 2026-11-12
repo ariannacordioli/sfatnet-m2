@@ -87,12 +87,18 @@ class ADDC:
         self.a, self.sr = a, sr
         self.ext = {n: getattr(a.external, n, None) for n in a.codecs}
         self.names = []
-        t = np.sin(2 * np.pi * 440 * np.arange(3200) / sr).astype(np.float32)
+        t = np.sin(2 * np.pi * 440 * np.arange(sr) / sr).astype(np.float32)      # tono di 1 s
         for n in a.codecs:
             try:
-                apply_codec(t, n, np.random.default_rng(0), self.ext[n], sr); self.names.append(n)
+                y = apply_codec(t, n, np.random.default_rng(0), self.ext[n], sr)
+                ya, _ = align(t, y)
+                # controllo di coerenza: un encoder che gira ma produce audio sbagliato (es. Speex a 16 kHz in alcuni
+                # ffmpeg dà un'uscita lunga il doppio) NON deve entrare nell'augmentation
+                if not (0.9 <= len(y) / len(t) <= 1.2 and np.corrcoef(t, ya)[0, 1] > 0.7):
+                    raise RuntimeError("uscita incoerente")
+                self.names.append(n)
             except Exception:
-                warnings.warn(f"ADD-C: codec '{n}' non disponibile: saltato")
+                warnings.warn(f"ADD-C: codec '{n}' non disponibile o non funzionante: saltato")
         if len(self.names) < len(a.codecs):
             warnings.warn(f"ADD-C: attivi {len(self.names)}/{len(a.codecs)} codec: {self.names} (il paper ne usa 6)")
         self.ids = subset_ids(n_items, max(1, len(self.names)), seed)
