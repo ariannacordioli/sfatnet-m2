@@ -1,5 +1,6 @@
 """Test del gap 2 (3 classi: 0 unvoiced, 1 voiced, 2 silenzio), senza dati reali."""
 import math
+import os
 import numpy as np
 import pytest
 import torch
@@ -11,6 +12,7 @@ from sfatnet.models.decoders import refine_formants
 from sfatnet.losses import sfatnet_loss
 from sfatnet.data.labels import formant_stats, silence_mask
 from sfatnet.explain import voiced_unvoiced_reliance, reliance_vus
+from sfatnet.gap2 import load_partial, extract_vus
 
 B, L = 2, 128
 W = [1.0, 0.3, 0.3]
@@ -137,13 +139,11 @@ def test_silence_mask_tono_con_pausa(cfg3):
     assert not s_v[pausa].any()
 
 
-# 7. caricamento stile --init (stessa logica di scripts/train_gap2.py)
+# 7. caricamento --init (load_partial, usata da scripts/train_gap2.py)
 def test_init_da_2_classi(cfg3, m3):
     cfg2 = apply_overrides(load_config("configs/gap2_vus.yaml"), ["voicing.num_classes=2"])
     sd = SFATNet4(cfg2).state_dict()
-    own = m3.state_dict()
-    skip = [n for n, t in sd.items() if n in own and own[n].shape != t.shape]
-    m3.load_state_dict({n: t for n, t in sd.items() if n not in skip}, strict=False)
+    skip = load_partial(m3, sd)
     assert sorted(skip) == ["V_dec.lin.bias", "V_dec.lin.weight"]
     new = m3.state_dict()
     for n, t in sd.items():
@@ -189,3 +189,30 @@ def test_reliance_3_classi(cfg3, m3):
     for r in rows:
         assert r["attn_voiced_%"] + r["attn_unvoiced_%"] + r["attn_silence_%"] == pytest.approx(100, abs=1e-3)
         assert r["frames_voiced_%"] + r["frames_unvoiced_%"] + r["frames_silence_%"] == pytest.approx(100, abs=1e-3)
+
+
+# 10. extract_silence: due wav sintetici, V finta, blocchi riprendibili
+def test_extract_vus(cfg3, tmp_path):
+    import soundfile as sf
+    t = np.arange(cfg3.n_samples) / cfg3.sr
+    tono = (0.5 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    con_pausa = tono.copy()
+    con_pausa[12000:20000] = 0
+    paths = []
+    for i, x in enumerate((tono, con_pausa)):
+        p = tmp_path / f"f{i}.wav"
+        sf.write(p, x, cfg3.sr)
+        paths.append(str(p))
+    rng = np.random.default_rng(0)
+    V = rng.random((2, L)) > 0.5                                      # V bool finta
+    out = str(tmp_path / "train_dev_vus")
+
+    V3 = extract_vus(paths, V, cfg3, out, workers=1, block=1)       # 2 blocchi
+    assert V3.shape == (2, L) and V3.dtype == np.int8
+    assert set(np.unique(V3)) <= {0, 1, 2}
+    assert ((V3 == 1) == V).all()
+    assert (V3 == 2).any()                                            # la pausa produce silenzio
+    assert sorted(os.listdir(out + "_blocks")) == ["00000_V.npy", "00001_V.npy"]
+
+    # ripresa: blocchi completi saltati, stesso risultato
+    assert np.array_equal(extract_vus(paths, V, cfg3, out, workers=1, block=1), V3)

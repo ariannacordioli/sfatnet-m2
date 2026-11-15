@@ -14,6 +14,7 @@ from sfatnet.data.labels import formant_stats
 from sfatnet.models.sfatnet4 import SFATNet4
 from sfatnet.losses import sfatnet_loss
 from sfatnet.overrides import apply_overrides
+from sfatnet.gap2 import load_partial
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--config", default="configs/gap2_vus.yaml")
@@ -114,9 +115,7 @@ sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, mode="min", patience=cfg
 scaler = torch.amp.GradScaler("cuda", enabled=a.amp)
 if a.init:
     # pesi della baseline; con 3 classi V_dec.lin ha forma diversa e resta reinizializzato
-    sd, own = torch.load(a.init, map_location=dev, weights_only=True), model.state_dict()
-    skip = [n for n, t in sd.items() if n in own and own[n].shape != t.shape]
-    model.load_state_dict({n: t for n, t in sd.items() if n not in skip}, strict=False)
+    skip = load_partial(model, torch.load(a.init, map_location=dev, weights_only=True))
     log(f"pesi iniziali da {a.init} | reinizializzate: {skip or 'nessuna'}")
 
 
