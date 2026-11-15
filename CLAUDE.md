@@ -43,6 +43,11 @@
 - Limite noto: le fricative deboli possono essere etichettate come silenzio.
 - Rischio di scorciatoia (Müller et al.): i real hanno più silenzio dei fake; la sola frazione di silenzio dà AUC circa 57 (score = −silenzio). Debole, ma da controllare.
 - Analisi post-hoc della baseline (`scripts/analyze_vus.py`): voiced da V̂ del modello, silenzio dall'energia del wav; sottoinsieme fisso di 10k file dell'eval clean (seed del config), soglia = EER su quel sottoinsieme.
+- Protocollo di training a 15 epoche, come il gap 1: l'early stopping non scatta; `best.pt` è scelto sulla val loss.
+- Con 3 classi il termine del voicing è una CE (non più la BCE): la scala della loss totale cambia, quindi i valori di loss non sono confrontabili con la baseline.
+- Confronto con una run di controllo a 2 classi con lo stesso protocollo (15 epoche, stesso split, AMP), così la differenza dipende solo dalla classe silenzio.
+- Risultati del gap 2 con nomi `G2_*`.
+- `reliance_vus` su un modello a 3 classi: voiced dall'argmax, silenzio sempre dalla regola dell'energia (stessa definizione della baseline).
 
 ## Struttura e responsabilità
 - `src/sfatnet/data/`: `preprocessing.py` (audio e STFT), `labels.py` (F0, F1, F2, voicing), `dataset.py`, `augment.py` (solo gap 1).
@@ -60,7 +65,7 @@
 ## Fasi successive
 - Valutazione baseline: `setup_data.sh eval`, `build_manifests.py` (crea `eval.csv` con `condition`), poi `evaluate.py`. Riferimenti del paper (ASVspoof 5): clean EER 4.41, AUC 98.89. Per codec, EER %: Encodec 29.2, MP3 40.9, M4A 21.8, Opus 28.2, AMR 34.2, Speex 32.0.
 - Gap 1: `configs/gap1_robustness.yaml`, augmentation solo nel training, valutazione per codec e confronto con la baseline in `results/`.
-- Gap 2: `configs/gap2_vus.yaml`. Modifiche confinate a `labels.py` (etichetta a 3 classi), VoicingDecoder (3 uscite), loss ed `explain.py`. La definizione operativa di silenzio va decisa e documentata.
+- Gap 2: `configs/gap2_vus.yaml`. Modifiche confinate a `labels.py` (etichetta a 3 classi), VoicingDecoder (3 uscite), loss ed `explain.py`. La definizione operativa di silenzio è decisa (sezione "Assunzioni dichiarate (gap 2)").
 
 ## Git
 - `main` = baseline verificata. Ogni persona lavora sul proprio branch. `git pull` prima di iniziare, `git push` a fine sessione.
@@ -84,7 +89,7 @@ Non rinominare né cambiare forma o tipo di queste chiavi senza aggiornare tutti
 | `V` | (B, 128) bool | frame voiced (solo con etichette). Con `num_classes: 3`: int8, 0 unvoiced, 1 voiced, 2 silenzio |
 
 - Log-magnitudo e fase non sono nel batch: li calcola il modello con `stft_features` (`data/preprocessing.py`), sulla GPU.
-- Non esiste una maschera esplicita dei formanti: la loss usa `V & isfinite(F)`.
+- Non esiste una maschera esplicita dei formanti: la loss usa `(V == 1) & isfinite(F)` (vale sia per V bool sia per V int8 a 3 classi).
 - Senza etichette (valutazione) il batch contiene solo `wav` e `y`.
 
 ### Output del modello (`SFATNet4.forward`: dizionario)
@@ -101,4 +106,4 @@ Non rinominare né cambiare forma o tipo di queste chiavi senza aggiornare tutti
 - `voicing.num_classes: 2`: voiced/unvoiced come nel paper. Con `3` si aggiunge il silenzio (gap 2): `V` (B,128) int8, `v_logit` (B,128,3).
 - `voicing.silence_db`: solo in `gap2_vus.yaml` (30). Letta da `labels.silence_mask`; assente in `baseline.yaml`.
 - Con i default (quelli di `baseline.yaml`) il comportamento deve essere identico a quello del paper. `tests/test_model.py` verifica i default.
-- Gap 2: oggi `labels.py` legge `voicing.num_classes` e `voicing.silence_db`; restano da adattare `VoicingDecoder`, `losses.py` e `train.py`.
+- Gap 2: `labels.py` legge `voicing.num_classes` e `voicing.silence_db`; `VoicingDecoder`, `refine_formants`, `losses.py` ed `explain.py` gestiscono le 3 classi. `dataset.py` e `train.py` non cambiano: il gap 2 si addestra con `scripts/train_gap2.py` e `--labels data/processed/train_dev_vus`.

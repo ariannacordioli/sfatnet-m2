@@ -24,7 +24,7 @@ lr: 1.0e-4
 epochs: 100
 es_patience: 20
 lr_patience: 10
-loss_w: [1.0, 0.3, 0.3]        # BCE(P), BCE(V), MSE(F)
+loss_w: [1.0, 0.3, 0.3]        # BCE(P), CE(V) con 3 classi, MSE(F)
 seed: 0
 # interruttori per i gap: i default riproducono il comportamento del paper
 augment:

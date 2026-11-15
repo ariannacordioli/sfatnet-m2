@@ -49,6 +49,6 @@ def formant_stats(F, V):
     """Media/std del log-formante (per formante) sui frame voiced del solo train."""
     mean, std = [], []
     for i in range(3):
-        v = np.log(F[..., i][V & np.isfinite(F[..., i])])
+        v = np.log(F[..., i][(V == 1) & np.isfinite(F[..., i])])
         mean.append(v.mean()); std.append(v.std())
     return torch.tensor(mean, dtype=torch.float32), torch.tensor(std, dtype=torch.float32)
