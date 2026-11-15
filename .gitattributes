@@ -1,0 +1,2 @@
+# fine riga LF per i CSV del gap 2 prodotti sulla VM (evita diff fittizi su Windows)
+results/gap2_*.csv text eol=lf

@@ -1,0 +1,34 @@
+sr: 16000
+n_fft: 512            # 0.032 s
+hop: 256              # 0.016 s
+n_samples: 33024      # 2.064 s -> L = 128 frame
+L: 128
+M: 256
+trim_db: 30           # non specificato dal paper
+
+D: 512
+enc_layers: 8
+enc_heads: 8
+enc_head_dim: 64
+mlp_dim: 1024
+p_layers: 4
+p_heads: 6
+p_head_dim: 64
+pool_heads: 4
+f_lo: [60.0, 200.0, 800.0]     # [F0, F1, F2] in Hz
+f_hi: [400.0, 850.0, 2700.0]
+
+batch_size: 256
+micro_batch: 128      # gradient accumulation: 2 x 128 = 256 (T4 da 16 GB)
+lr: 1.0e-4
+epochs: 100
+es_patience: 20
+lr_patience: 10
+loss_w: [1.0, 0.3, 0.3]        # BCE(P), BCE(V), MSE(F)
+seed: 0
+# interruttori per i gap: i default riproducono il comportamento del paper
+augment:
+  enabled: false      # gap 1: augmentation (codec, rumore) solo nel training
+voicing:
+  num_classes: 3      # gap 2: 0 unvoiced, 1 voiced, 2 silenzio
+  silence_db: 30      # silenzio: RMS < RMS max del file - 30 dB (40 = ablazione)

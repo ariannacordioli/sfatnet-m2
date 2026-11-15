@@ -6,9 +6,9 @@ import os
 from multiprocessing import Pool
 import numpy as np
 import pandas as pd
-import librosa
 from sfatnet.utils import load_config
 from sfatnet.data.preprocessing import load_fixed
+from sfatnet.data.labels import rms_db, low_energy
 from sfatnet.metrics import eer_auc
 
 ap = argparse.ArgumentParser()
@@ -23,12 +23,8 @@ a = ap.parse_args()
 cfg = load_config(a.config)
 
 
-def rms_db(path):
-    """Energia RMS in dB per frame, sugli stessi frame della STFT (512/256, center=False)."""
-    x = load_fixed(path, cfg)
-    r = librosa.feature.rms(y=x, frame_length=cfg.n_fft, hop_length=cfg.hop, center=False)[0]
-    assert len(r) == cfg.L
-    return 20 * np.log10(np.maximum(r, 1e-10))
+def work(path):
+    return rms_db(load_fixed(path, cfg), cfg)
 
 
 if __name__ == "__main__":
@@ -43,15 +39,16 @@ if __name__ == "__main__":
     V = np.asarray(np.load(a.labels + "_V.npy", mmap_mode="r")[idx])     # (N, L) bool
 
     with Pool(a.workers) as pool:
-        E = np.stack(pool.map(rms_db, df["path"].iloc[idx].tolist(), chunksize=32))
+        E = np.stack(pool.map(work, df["path"].iloc[idx].tolist(), chunksize=32))
 
     rows = []
     for thr in a.thr:
-        low = E < E.max(axis=1, keepdims=True) - thr     # bassa energia, relativa al file
+        low = low_energy(E, thr)                         # stessa regola di silence_mask
         S = low & ~V                                     # voiced ha la precedenza (pYIN)
         U = ~V & ~S
         fv, fu, fs = V.mean(1), U.mean(1), S.mean(1)     # frazioni per file
-        eer, auc, _ = eer_auc(y, fs)                     # silenzio usato da solo come score di fake
+        # score di fake = -silenzio: i real hanno più silenzio (vedi CSV); AUC > 50 = separazione
+        eer, auc, _ = eer_auc(y, -fs)
         for g, m in [("real", y == 0), ("fake", y == 1), ("all", np.ones_like(y, bool))]:
             rows.append(dict(
                 threshold_db=thr, group=g, n_files=int(m.sum()),
