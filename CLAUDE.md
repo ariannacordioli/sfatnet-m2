@@ -48,6 +48,7 @@
 - Confronto con una run di controllo a 2 classi con lo stesso protocollo (15 epoche, stesso split, AMP), così la differenza dipende solo dalla classe silenzio.
 - Risultati del gap 2 con nomi `G2_*`.
 - `reliance_vus` su un modello a 3 classi: voiced dall'argmax, silenzio sempre dalla regola dell'energia (stessa definizione della baseline).
+- Protocollo come il gap 1: fine-tuning dal best.pt della baseline (--init), 15 epoche, lr 1e-4 (config). Con 3 classi V_dec.lin (1 → 3 uscite) è reinizializzata; tutti gli altri pesi partono dalla baseline. G2_control (2 classi) usa lo stesso protocollo: è la baseline addestrata per altre 15 epoche alle stesse condizioni.
 
 ## Struttura e responsabilità
 - `src/sfatnet/data/`: `preprocessing.py` (audio e STFT), `labels.py` (F0, F1, F2, voicing), `dataset.py`, `augment.py` (solo gap 1).
