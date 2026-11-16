@@ -1,0 +1,79 @@
+# Solo valutazione (3b): identico a gap1_robustness.yaml tranne noise_dir (rumore reale MS-SNSD)
+sr: 16000
+n_fft: 512
+hop: 256
+n_samples: 33024
+L: 128
+M: 256
+trim_db: 30
+
+D: 512
+enc_layers: 8
+enc_heads: 8
+enc_head_dim: 64
+mlp_dim: 1024
+p_layers: 4
+p_heads: 6
+p_head_dim: 64
+pool_heads: 4
+f_lo: [60.0, 200.0, 800.0]
+f_hi: [400.0, 850.0, 2700.0]
+
+batch_size: 256
+micro_batch: 128      # con paired: 64 coppie = 128 campioni per forward
+lr: 1.0e-4
+epochs: 100
+es_patience: 20
+lr_patience: 10
+loss_w: [1.0, 0.3, 0.3]
+seed: 0
+
+augment:
+  enabled: true
+  paired: true          # true: coppia (pulito, degradato); false: solo degradato
+  p: 1.0                # 1.0 = sempre degradato (come la DA di ADD-C, che non include campioni puliti)
+  families: [addc, rawboost, noise]   # ablation: [addc] / [rawboost] / [noise]; estensione: aggiungere asv5
+  max_lag: 2400         # massimo ritardo cercato nell'allineamento (150 ms)
+  addc:                 # Shi et al., EUSIPCO 2025: 6 codec x 5 PLR
+    codecs: [amr_wb, evs, ivas, opus, speex_wb, silk]
+    plr: [0, 1, 5, 10, 20]            # in %, come nel paper
+    packet_ms: 20                     # NON specificato dal paper
+    cache: null                       # .npy creato da scripts/build_codec_cache.py
+    external:                         # comando "{i} -> {o}" per codec senza encoder ffmpeg
+      amr_wb: null
+      evs: null
+      ivas: null
+  rawboost:             # Tak et al., ICASSP 2022: Tab. 1; algo 5 = serie (1)+(2), la migliore del paper
+    algo: 5
+    nBands: 5
+    minF: 20
+    maxF: 8000
+    minBW: 100
+    maxBW: 1000
+    minCoeff: 10
+    maxCoeff: 100
+    minG: 0
+    maxG: 0
+    minBiasLinNonLin: 5
+    maxBiasLinNonLin: 20
+    N_f: 5
+    P: 10
+    g_sd: 2
+    SNRmin: 10
+    SNRmax: 40
+  asv5:                 # ESTENSIONE (non è ADD-C): codec delle condizioni di test di ASVspoof 5
+    codecs: [mp3, m4a, opus_nb, speex_nb, amr_nb]   # senza Encodec (C04/C07)
+    plr: [0]
+    packet_ms: 20
+    cache: null
+    external: {}
+  noise:                # additivo, Sen et al.: griglia SNR del loro training
+    snr_db: [35, 30, 25, 20, 15, 10, 5, 0, -5]
+    noise_dir: /mnt/ms-snsd/noise_test   # MS-SNSD noise_test: rumore REALE, mai visto in training
+cons:                   # pesi delle consistenze (0 = disattivata); rampa lineare sulle epoche [inizio, fine]
+  feat: 1.0
+  kd: 0.5
+  att: 0.1
+  ramp: [2, 10]
+voicing:
+  num_classes: 2
