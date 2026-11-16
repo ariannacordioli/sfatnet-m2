@@ -12,7 +12,7 @@ from sfatnet.models.decoders import refine_formants
 from sfatnet.losses import sfatnet_loss
 from sfatnet.data.labels import formant_stats, silence_mask
 from sfatnet.explain import voiced_unvoiced_reliance, reliance_vus
-from sfatnet.gap2 import load_partial, extract_vus
+from sfatnet.gap2 import load_partial, extract_vus, voicing_confusion, confusion_metrics
 
 B, L = 2, 128
 W = [1.0, 0.3, 0.3]
@@ -216,3 +216,17 @@ def test_extract_vus(cfg3, tmp_path):
 
     # ripresa: blocchi completi saltati, stesso risultato
     assert np.array_equal(extract_vus(paths, V, cfg3, out, workers=1, block=1), V3)
+
+
+# 11. matrice di confusione del voicing: modello casuale a 3 classi, batch finto
+def test_voicing_confusion(cfg3, m3):
+    g = torch.Generator().manual_seed(0)
+    wav = torch.randn(3, cfg3.n_samples, generator=g)
+    y = torch.tensor([0, 1, 1])
+    V3 = torch.randint(0, 3, (3, L), generator=g).to(torch.int8)
+    cm = voicing_confusion(m3, [{"wav": wav, "y": y, "V": V3}], "cpu", 3)
+    assert cm["real"].shape == cm["fake"].shape == (3, 3)
+    assert cm["real"].sum() == L and cm["fake"].sum() == 2 * L
+    assert (cm["real"].sum(1) == np.bincount(V3[0].numpy(), minlength=3)).all()   # righe = vero V
+    prec, rec, f1, acc = confusion_metrics(cm["real"] + cm["fake"])
+    assert 0 <= acc <= 100
