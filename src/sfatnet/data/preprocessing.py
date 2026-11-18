@@ -14,6 +14,12 @@ def load_fixed(path, cfg):
         x = librosa.resample(x, orig_sr=sr, target_sr=cfg.sr)
     xt, _ = librosa.effects.trim(x, top_db=cfg.trim_db)
     x = xt if len(xt) > 0 else x
+    return fit_window(x, cfg)
+
+
+def fit_window(x, cfg):
+    """Lunghezza fissa (pad per ripetizione / troncamento dall'inizio), picco normalizzato a 1.0.
+    Coda di load_fixed, separata per riusarla nel gap 2 (rimozione del silenzio)."""
     if len(x) < cfg.n_samples:
         x = np.tile(x, int(np.ceil(cfg.n_samples / len(x))))
     x = x[: cfg.n_samples]

@@ -3,12 +3,11 @@ su frame voiced, unvoiced e silenzio, per real e fake, sull'eval clean."""
 import argparse
 import os
 import pandas as pd
-import torch
 from torch.utils.data import DataLoader
 from sfatnet.utils import load_config, get_device
 from sfatnet.data.dataset import SpoofDataset
-from sfatnet.models.sfatnet4 import SFATNet4
 from sfatnet.explain import reliance_vus
+from sfatnet.gap2 import clean_subset, load_model
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--config", default="configs/baseline.yaml", help="config del modello analizzato")
@@ -23,15 +22,9 @@ a = ap.parse_args()
 
 cfg, dev = load_config(a.config), get_device()
 dbs = a.db or [load_config(a.vus_config).voicing.silence_db]
-model = SFATNet4(cfg).to(dev)
-model.load_state_dict(torch.load(a.ckpt, map_location=dev, weights_only=True))
-model.eval()
+model = load_model(cfg, a.ckpt, dev)
 
-df = pd.read_csv(a.manifest)
-if "condition" in df:
-    df = df[df["condition"] == "clean"]
-if a.n > 0:
-    df = df.sample(min(a.n, len(df)), random_state=cfg.seed)   # stesso sottoinsieme di evaluate_synth.py
+df = clean_subset(a.manifest, a.n, cfg.seed)   # stesso sottoinsieme di silence_removal.py
 dl = DataLoader(SpoofDataset(a.manifest, df.index.values, cfg), cfg.micro_batch, num_workers=a.workers)
 
 rows = []

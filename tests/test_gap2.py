@@ -12,7 +12,8 @@ from sfatnet.models.decoders import refine_formants
 from sfatnet.losses import sfatnet_loss
 from sfatnet.data.labels import formant_stats, silence_mask
 from sfatnet.explain import voiced_unvoiced_reliance, reliance_vus
-from sfatnet.gap2 import load_partial, extract_vus, voicing_confusion, confusion_metrics
+from sfatnet.gap2 import (load_partial, extract_vus, voicing_confusion, confusion_metrics, true_runs,
+                          silence_segments, remove_segments, random_block_mask, paired_bootstrap_delta)
 
 B, L = 2, 128
 W = [1.0, 0.3, 0.3]
@@ -230,3 +231,90 @@ def test_voicing_confusion(cfg3, m3):
     assert (cm["real"].sum(1) == np.bincount(V3[0].numpy(), minlength=3)).all()   # righe = vero V
     prec, rec, f1, acc = confusion_metrics(cm["real"] + cm["fake"])
     assert 0 <= acc <= 100
+
+
+# fase 2: rimozione del silenzio in valutazione
+A_SIL, B_SIL = 47 * 256, 79 * 256                                     # tratto a -60 dB, allineato agli hop
+
+
+def tono_con_pausa(cfg):
+    t = np.arange(cfg.n_samples) / cfg.sr
+    x = np.sin(2 * np.pi * 200 * t).astype(np.float32)
+    x[A_SIL:B_SIL] *= 1e-3                                            # -60 dB rispetto al tono
+    return x
+
+
+def test_silence_segments(cfg3):
+    x = tono_con_pausa(cfg3)
+    s = silence_segments(x, cfg3)
+    start = np.arange(L) * cfg3.hop
+    pausa = (start >= A_SIL) & (start + cfg3.n_fft <= B_SIL)          # frame interamente nella pausa
+    assert s.shape == (L,) and s.dtype == bool
+    assert (s == pausa).all()                                         # pausa marcata, tono no
+
+
+def test_remove_segments(cfg3):
+    x = tono_con_pausa(cfg3)
+    drop = silence_segments(x, cfg3)
+    out = remove_segments(x, drop, cfg3)
+    assert out.shape == (cfg3.n_samples,) and out.dtype == np.float32
+    assert np.abs(out).max() == pytest.approx(1.0, abs=1e-6)
+
+    # la parte non ripetuta è esattamente la concatenazione dei segmenti tenuti: nessun campione rimosso è presente
+    seg = np.minimum(np.arange(cfg3.n_samples) // cfg3.hop, L - 1)
+    kept = x[~drop[seg]]
+    k = len(kept)
+    assert k == cfg3.n_samples - drop.sum() * cfg3.hop
+    j = (A_SIL // cfg3.hop) * cfg3.hop                               # giunzione nella parte tenuta
+    far = np.ones(k, bool)
+    far[j - 32:j + 32] = False
+    assert np.allclose(out[:k][far], kept[far] / np.abs(kept).max(), atol=1e-6)
+    assert np.all(np.abs(out[j - 32:j + 32]) <= np.abs(kept[j - 32:j + 32]) / np.abs(kept).max() + 1e-6)
+    # resta solo l'ultimo hop della pausa: il frame 512 che lo contiene include già il tono
+    assert (~drop[seg][A_SIL:B_SIL]).sum() == cfg3.hop
+    assert np.array_equal(out[k:2 * k][:cfg3.n_samples - k], out[:cfg3.n_samples - k])   # pad per ripetizione
+
+    assert remove_segments(x, np.zeros(L, bool), cfg3) is x           # maschera vuota: invariata
+
+
+def test_random_block_mask():
+    sil = np.zeros(L, bool)
+    for s, e in ((10, 15), (40, 48), (90, 93), (120, 121)):
+        sil[s:e] = True
+    lens = sorted(e - s for s, e in true_runs(sil))
+    m, n_split, exhausted = random_block_mask(sil, np.random.default_rng(0))
+    assert m.sum() == sil.sum() and not (m & sil).any()
+    assert sorted(e - s for s, e in true_runs(m)) == lens and n_split == 0 and not exhausted
+    m2, _, _ = random_block_mask(sil, np.random.default_rng(0))
+    assert np.array_equal(m, m2)                                      # deterministica a parità di seed
+    assert any(not np.array_equal(m, random_block_mask(sil, np.random.default_rng(s))[0]) for s in range(1, 5))
+
+
+def test_random_block_mask_spezzato_ed_esaurito():
+    # run di silenzio di 6, poi [5 liberi, 1 silenzio] x 20: nessun tratto libero da 6
+    sil = np.zeros(L, bool)
+    sil[0:6] = True
+    sil[11:126:6] = True
+    assert max(e - s for s, e in true_runs(~sil)) == 5
+    m, n_split, exhausted = random_block_mask(sil, np.random.default_rng(0))
+    assert m.sum() == sil.sum() and not (m & sil).any()
+    assert n_split == 1 and not exhausted
+
+    # silenzio più dei segmenti liberi: tutti i liberi rimossi, segnalato
+    sil = np.ones(L, bool)
+    sil[50:60] = False
+    m, _, exhausted = random_block_mask(sil, np.random.default_rng(0))
+    assert exhausted and np.array_equal(m, ~sil)
+
+    # nessun silenzio: maschera vuota
+    m, n_split, exhausted = random_block_mask(np.zeros(L, bool), np.random.default_rng(0))
+    assert not m.any() and n_split == 0 and not exhausted
+
+
+def test_paired_bootstrap_delta():
+    rng = np.random.default_rng(0)
+    y = rng.integers(0, 2, 300)
+    s = rng.random(300) + 0.5 * y
+    assert paired_bootstrap_delta(y, s, s, n_boot=50) == (0.0, 0.0)  # stessi score: delta nullo
+    lo, hi = paired_bootstrap_delta(y, s, rng.random(300), n_boot=50)  # score casuali: EER peggiore
+    assert 0 < lo <= hi
