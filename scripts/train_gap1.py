@@ -15,6 +15,7 @@ from sfatnet.models.sfatnet4 import SFATNet4
 from sfatnet.losses import sfatnet_loss
 from sfatnet.consistency import FeatureTap, consistency_loss, ramp
 from sfatnet.overrides import apply_overrides
+from sfatnet.gap2 import load_partial
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--config", default="configs/gap1_robustness.yaml")
@@ -62,6 +63,9 @@ def save_atomic(obj, path):
 # --- split e oversampling IDENTICI alla baseline (stesso seed, stesso ordine di chiamate a rng) ---
 labels = pd.read_csv(a.manifest)["label"].values
 F_all, V_all = np.load(a.labels + "_F.npy"), np.load(a.labels + "_V.npy")
+# coerenza etichette/config: 2 classi -> V bool (paper); 3 classi -> V int8 in {0,1,2} (gap 2)
+if (V_all.dtype == bool) != (cfg.voicing.num_classes == 2):
+    raise SystemExit(f"num_classes={cfg.voicing.num_classes} ma {a.labels}_V.npy ha dtype {V_all.dtype}")
 perm = rng.permutation(len(labels))
 n_val = int(0.1 * len(labels))
 val_idx, tr_idx = perm[:n_val], perm[n_val:]
@@ -100,8 +104,12 @@ opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr)
 sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, mode="min", patience=cfg.lr_patience)
 scaler = torch.amp.GradScaler("cuda", enabled=a.amp)
 if a.init:
-    model.load_state_dict(torch.load(a.init, map_location=dev, weights_only=True))
-    log(f"pesi iniziali da {a.init}")
+    # gap12: con 3 classi V_dec.lin ha forma diversa e resta reinizializzato (come train_gap2.py);
+    # con 2 classi non salta nessuna chiave: comportamento identico a prima
+    sd = torch.load(a.init, map_location=dev, weights_only=True)
+    assert set(sd) == set(model.state_dict()), "il checkpoint non ha le stesse chiavi del modello"
+    skip = load_partial(model, sd)
+    log(f"pesi iniziali da {a.init} | reinizializzate: {skip or 'nessuna'}")
 
 
 def run(x):
