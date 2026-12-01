@@ -318,3 +318,109 @@ def test_paired_bootstrap_delta():
     assert paired_bootstrap_delta(y, s, s, n_boot=50) == (0.0, 0.0)  # stessi score: delta nullo
     lo, hi = paired_bootstrap_delta(y, s, rng.random(300), n_boot=50)  # score casuali: EER peggiore
     assert 0 < lo <= hi
+
+
+# fase 3: fuori dominio (In-the-Wild)
+def load_script(name):
+    """Importa scripts/<name>.py (con la guardia __main__) come modulo."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, f"scripts/{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def write_wavs(cfg, folder, n):
+    """n wav sintetici a 16 kHz (toni con rumore, durate diverse, una pausa): lista dei percorsi."""
+    import soundfile as sf
+    rng = np.random.default_rng(0)
+    paths = []
+    for i in range(n):
+        t = np.arange(int(cfg.sr * (1.0 + 0.4 * i))) / cfg.sr
+        x = 0.5 * np.sin(2 * np.pi * (120 + 40 * i) * t) + 0.05 * rng.standard_normal(len(t))
+        x[len(x) // 3:len(x) // 2] *= 1e-3                           # pausa: frame di silenzio
+        p = os.path.join(folder, f"{i}.wav")
+        sf.write(p, x.astype(np.float32), cfg.sr)
+        paths.append(p)
+    return paths
+
+
+def test_itw_manifest(tmp_path):
+    import pandas as pd
+    mk = load_script("make_ood_manifest")
+    for f in ("0.wav", "1.wav", "2.wav"):
+        (tmp_path / f).write_bytes(b"")
+    meta = pd.DataFrame({"file": ["0.wav", "1.wav", "2.wav"], "speaker": ["a", "b", "a"],
+                         "label": ["bona-fide", "spoof", "bona-fide"]})
+    meta.to_csv(tmp_path / "meta.csv", index=False)
+    out = tmp_path / "m" / "itw.csv"
+    mk.main(["--dataset", "itw", "--root", str(tmp_path), "--out", str(out)])
+    df = pd.read_csv(out)
+    assert list(df.columns) == ["path", "label"]
+    assert df["label"].tolist() == [0, 1, 0]
+    assert all(os.path.isabs(p) and os.path.isfile(p) for p in df["path"])
+
+    # label inattese: errore che le mostra
+    meta.assign(label=["bona-fide", "fake", "bonafide"]).to_csv(tmp_path / "meta.csv", index=False)
+    with pytest.raises(ValueError, match="label inattese.*'fake'.*'bonafide'"):
+        mk.itw(str(tmp_path))
+    with pytest.raises(SystemExit, match="label inattese"):
+        mk.main(["--dataset", "itw", "--root", str(tmp_path), "--out", str(out)])
+    # colonne inattese
+    meta.rename(columns={"label": "class"}).to_csv(tmp_path / "meta.csv", index=False)
+    with pytest.raises(ValueError, match="colonne.*'class'"):
+        mk.itw(str(tmp_path))
+    # file mancante
+    meta.to_csv(tmp_path / "meta.csv", index=False)
+    os.remove(tmp_path / "2.wav")
+    with pytest.raises(FileNotFoundError, match="1 file"):
+        mk.itw(str(tmp_path))
+    with pytest.raises(NotImplementedError):
+        mk.fake_or_real(str(tmp_path))
+
+
+@pytest.mark.parametrize("config", ["configs/baseline.yaml", "configs/gap2_vus.yaml"])
+def test_dump_ood(config, tmp_path):
+    import re
+    import subprocess
+    import sys
+    import pandas as pd
+    from torch.utils.data import DataLoader
+    from sfatnet.data.dataset import SpoofDataset
+    from sfatnet.data.preprocessing import load_fixed
+    from sfatnet.metrics import eer_auc
+    cfg = load_config(config)
+    db = load_config("configs/gap2_vus.yaml").voicing.silence_db
+    torch.manual_seed(0)
+    model = SFATNet4(cfg).eval()                                      # pesi casuali
+    ckpt = tmp_path / "w.pt"
+    torch.save(model.state_dict(), ckpt)
+    paths = write_wavs(cfg, tmp_path, 6)
+    manifest = tmp_path / "ood.csv"                                   # senza colonna condition
+    pd.DataFrame({"path": paths, "label": [0, 1, 0, 1, 0, 1]}).to_csv(manifest, index=False)
+
+    r = subprocess.run([sys.executable, "scripts/dump_ood.py", "--config", config, "--ckpt", str(ckpt),
+                        "--manifest", str(manifest), "--name", "t", "--n", "0", "--workers", "0",
+                        "--out-dir", str(tmp_path / "ood")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    d = np.load(tmp_path / "ood" / "t.npz")
+    N = len(paths)
+    assert set(d.files) == {"path", "label", "score", "w", "v_hat", "sil"}
+    assert d["path"].tolist() == paths and d["label"].tolist() == [0, 1, 0, 1, 0, 1]
+    assert d["score"].shape == (N,) and d["score"].dtype == np.float32
+    assert d["w"].shape == (N, L) and d["w"].dtype == np.float16
+    assert d["v_hat"].shape == (N, L) and d["v_hat"].dtype == np.int8
+    assert d["sil"].shape == (N, L) and d["sil"].dtype == bool
+    assert np.allclose(d["w"].astype(np.float32).sum(1), 1, atol=1e-2)
+    assert set(np.unique(d["v_hat"])) <= set(range(cfg.voicing.num_classes))
+    assert d["sil"].any()                                             # la pausa produce silenzio
+    for i, p in enumerate(paths):                                     # regola delle etichette sulla finestra
+        assert np.array_equal(d["sil"][i], silence_segments(load_fixed(p, cfg), cfg, db))
+
+    # EER stampato = EER ricalcolato dal .npz = EER di reliance_vus (analyze_vus.py) sullo stesso set
+    eer, auc, _ = eer_auc(d["label"], d["score"])
+    m = re.search(r"EER ([\d.]+) \| AUC ([\d.]+)", r.stdout)
+    assert float(m.group(1)) == pytest.approx(eer, abs=1e-3) and float(m.group(2)) == pytest.approx(auc, abs=1e-3)
+    dl = DataLoader(SpoofDataset(str(manifest), np.arange(N), cfg), cfg.micro_batch, num_workers=0)
+    _, eer_r, auc_r, _ = reliance_vus(model, dl, "cpu", cfg, db)
+    assert eer == pytest.approx(eer_r, abs=1e-6) and auc == pytest.approx(auc_r, abs=1e-6)
