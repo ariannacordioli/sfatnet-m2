@@ -16,13 +16,16 @@ class MultiformantDecoder(nn.Module):
 
 
 class VoicingDecoder(nn.Module):
-    """Logit voiced/unvoiced per frame."""
+    """Logit voiced/unvoiced per frame (paper). Gap 2 (num_classes 3): logit per
+    0 unvoiced, 1 voiced, 2 silenzio."""
     def __init__(self, cfg):
         super().__init__()
-        self.lin = nn.Linear(cfg.D, 1)
+        self.k = cfg.voicing.num_classes
+        self.lin = nn.Linear(cfg.D, 1 if self.k == 2 else self.k)
 
-    def forward(self, z):                                   # (B,L,D) -> (B,L)
-        return self.lin(z).squeeze(-1)
+    def forward(self, z):                                   # (B,L,D) -> (B,L) o (B,L,3)
+        out = self.lin(z)
+        return out.squeeze(-1) if self.k == 2 else out
 
 
 class SynthesisPredictor(nn.Module):
@@ -42,5 +45,7 @@ class SynthesisPredictor(nn.Module):
 
 
 def refine_formants(F, v_logit):
-    """Azzera i formanti nei frame unvoiced (maschera p>=0.5)."""
-    return F * (torch.sigmoid(v_logit) >= 0.5).unsqueeze(-1)
+    """Azzera i formanti nei frame non voiced: maschera p>=0.5 (paper),
+    argmax == 1 con 3 classi (gap 2)."""
+    voiced = v_logit.argmax(-1) == 1 if v_logit.ndim == 3 else torch.sigmoid(v_logit) >= 0.5
+    return F * voiced.unsqueeze(-1)

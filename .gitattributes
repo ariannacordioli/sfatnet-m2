@@ -1,0 +1,2 @@
+# fine riga LF per i CSV prodotti sulla VM (evita diff fittizi su Windows)
+results/*.csv text eol=lf
