@@ -376,7 +376,35 @@ def test_itw_manifest(tmp_path):
     with pytest.raises(FileNotFoundError, match="1 file"):
         mk.itw(str(tmp_path))
     with pytest.raises(NotImplementedError):
+        mk.timit_tts(str(tmp_path))
+
+
+def test_for_manifest(tmp_path):
+    import pandas as pd
+    mk = load_script("make_ood_manifest")
+    name = "file1.wav_16k.wav_norm.wav_mono.wav_silence.wav"           # stesso nome in real e fake, come in for-norm
+    for cls in ("real", "fake"):
+        (tmp_path / "testing" / cls).mkdir(parents=True)
+        (tmp_path / "testing" / cls / name).write_bytes(b"")
+    (tmp_path / "testing" / "fake" / "file2.wav").write_bytes(b"")
+    (tmp_path / "testing" / "fake" / "note.txt").write_bytes(b"")     # ignorato
+    out = tmp_path / "m" / "for.csv"
+    mk.main(["--dataset", "for", "--root", str(tmp_path), "--out", str(out)])
+    df = pd.read_csv(out)
+    assert list(df.columns) == ["path", "label"]
+    assert sorted(df["label"].tolist()) == [0, 1, 1]
+    assert all(os.path.isabs(p) and os.path.isfile(p) for p in df["path"])
+    assert all(("real" in p) == (l == 0) for p, l in zip(df["path"], df["label"]))
+    # cartella mancante o senza .wav
+    for f in (tmp_path / "testing" / "real").iterdir():
+        f.unlink()
+    with pytest.raises(FileNotFoundError, match="nessun file"):
         mk.fake_or_real(str(tmp_path))
+    (tmp_path / "testing" / "real").rmdir()
+    with pytest.raises(FileNotFoundError, match="cartella mancante"):
+        mk.fake_or_real(str(tmp_path))
+    with pytest.raises(SystemExit, match="cartella mancante"):
+        mk.main(["--dataset", "for", "--root", str(tmp_path), "--out", str(out)])
 
 
 @pytest.mark.parametrize("config", ["configs/baseline.yaml", "configs/gap2_vus.yaml"])

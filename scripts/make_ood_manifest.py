@@ -1,6 +1,7 @@
 """Gap 2, fase 3: manifest path,label dei dataset fuori dominio, come data/manifests/train_dev.csv.
 Percorsi assoluti; 0 = real (bonafide), 1 = fake (spoof). Una funzione per dataset.
     python scripts/make_ood_manifest.py --dataset itw
+    python scripts/make_ood_manifest.py --dataset for
 """
 import argparse
 import os
@@ -28,9 +29,25 @@ def itw(root):
     return df
 
 
+FOR_LABELS = {"real": 0, "fake": 1}
+FOR_SPLIT = "testing"
+
+
 def fake_or_real(root):
-    # FoR (Fake-or-Real): da implementare quando i dati sono sulla VM (versione e struttura da decidere)
-    raise NotImplementedError("FoR: manifest non ancora implementato")
+    """FakeOrReal, versione for-norm (16 kHz mono, bilanciata per genere e classe), solo lo split di test:
+    root/testing/{real,fake}/*.wav (4.634 file: 2.264 real, 2.370 fake). I nomi dei file si ripetono
+    tra real e fake (es. file1.wav_16k.wav_norm.wav_mono.wav_silence.wav): l'etichetta viene dalla cartella,
+    il percorso resta assoluto. Errore se manca una cartella o se una cartella non ha .wav."""
+    rows = []
+    for cls, lab in FOR_LABELS.items():
+        d = os.path.join(root, FOR_SPLIT, cls)
+        if not os.path.isdir(d):
+            raise FileNotFoundError(f"cartella mancante: {d}")
+        files = sorted(f for f in os.listdir(d) if f.lower().endswith(".wav"))
+        if not files:
+            raise FileNotFoundError(f"nessun file .wav in {d}")
+        rows += [(os.path.abspath(os.path.join(d, f)), lab) for f in files]
+    return pd.DataFrame(rows, columns=["path", "label"])
 
 
 def timit_tts(root):
@@ -39,13 +56,13 @@ def timit_tts(root):
 
 
 DATASETS = {"itw": itw, "for": fake_or_real, "timit-tts": timit_tts}
-ROOTS = {"itw": "/mnt/itw/release_in_the_wild"}
+ROOTS = {"itw": "/mnt/itw/release_in_the_wild", "for": "/mnt/for/for-norm"}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", required=True, choices=list(DATASETS))
-    ap.add_argument("--root", default=None, help="default per itw: /mnt/itw/release_in_the_wild")
+    ap.add_argument("--root", default=None, help="default: itw /mnt/itw/release_in_the_wild, for /mnt/for/for-norm")
     ap.add_argument("--out", default=None, help="default: data/manifests/<dataset>.csv")
     a = ap.parse_args(argv)
     root = a.root or ROOTS.get(a.dataset)

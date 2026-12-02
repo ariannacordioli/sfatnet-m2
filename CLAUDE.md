@@ -52,6 +52,7 @@
 
 ## Assunzioni dichiarate (gap 2, fase 3: fuori dominio)
 - In-the-Wild: `meta.csv` (file,speaker,label); bona-fide = 0, spoof = 1. Tutti i 31.779 file (`--n 0`), nessun filtro per speaker; stesso preprocessing della baseline (mono, ricampionamento a 16 kHz se serve, trim, 33024 campioni, picco 1.0).
+- FakeOrReal: versione for-norm (16 kHz mono), solo lo split `testing` (4.634 file: real = 0, fake = 1, etichetta dalla cartella; nomi dei file ripetuti tra le classi). Tutti i file (`--n 0`). Il paper non indica la versione: scelta dichiarata. I nomi `*_silence.wav` indicano che FoR ha già rimosso il silenzio.
 - Soglia = EER calcolata sul dataset stesso (come `analyze_vus.py`), non quella di ASVspoof 5.
 - `results/ood/<name>.npz`: `sil` è la sola bassa energia (regola delle etichette, `silence_db` 30) senza la precedenza del voiced; il silenzio di `reliance_vus` è `sil & (v_hat != 1)`. I `.npz` non sono versionati.
 - Confronto della figura: ASVspoof 5 = sottoinsieme clean da 10k file; In-the-Wild = tutto il dataset.
