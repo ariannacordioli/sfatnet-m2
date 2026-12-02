@@ -6,6 +6,9 @@ Sottoinsieme clean dell'eval identico a analyze_vus.py. Per ogni file, sulla fin
   (c) random_control   stesso numero di segmenti NON di silenzio rimossi, a blocchi casuali
                        con le stesse lunghezze dei run di silenzio (rng = seed_base + indice del file).
 Score = P(fake) = sigmoid(y_logit), come evaluate.py; modelli in fp32.
+Modelli in più (es. il combinato R12_mix50): --extra NOME CKPT CONFIG, ripetibile; con --prefix i file
+di output non sovrascrivono quelli della fase 2 (default "gap2" = nomi originali).
+    python scripts/silence_removal.py --extra R12_mix50 outputs/R12_mix50/best.pt configs/gap2_vus.yaml --prefix gap12
 """
 import argparse
 import os
@@ -38,6 +41,10 @@ ap.add_argument("--n-boot", type=int, default=1000)
 ap.add_argument("--batch-size", type=int, default=128, help="file per batch (micro_batch, come analyze_vus.py)")
 ap.add_argument("--workers", type=int, default=8)
 ap.add_argument("--out-dir", default="results")
+ap.add_argument("--extra", nargs=3, action="append", default=[], metavar=("NOME", "CKPT", "CONFIG"),
+                help="modello in più (ripetibile); il CONFIG deve avere lo stesso preprocessing di --config")
+ap.add_argument("--prefix", default="gap2",
+                help="prefisso dei file di output; gap2 = nomi della fase 2, altrimenti <prefix>_silence_removal*")
 a = ap.parse_args()
 
 cfg, vcfg, dev = load_config(a.config), load_config(a.vus_config), get_device()
@@ -46,6 +53,14 @@ CONDS = ["original", "silence_removed", "random_control"]
 models = {"baseline": load_model(cfg, a.ckpt_baseline, dev),
           "G2_control": load_model(cfg, a.ckpt_control, dev),      # 2 classi: stessa architettura della baseline
           "G2_vus": load_model(vcfg, a.ckpt_vus, dev)}
+PREP = ("sr", "n_fft", "hop", "n_samples", "L", "M", "trim_db")         # devono coincidere: stesse finestre per tutti
+for name, ckpt, conf in a.extra:
+    ecfg = load_config(conf)
+    diff = [k for k in PREP if getattr(ecfg, k) != getattr(cfg, k)]
+    if name in models or diff:
+        raise SystemExit(f"--extra {name}: nome già usato o preprocessing diverso da {a.config} ({diff})")
+    models[name] = load_model(ecfg, ckpt, dev)
+print("modelli: " + ", ".join(models), flush=True)
 
 df = clean_subset(a.manifest, a.n, cfg.seed)
 if a.limit > 0:
@@ -102,7 +117,7 @@ for m, s in scores.items():
                                   "score": s[:, c], "frac_removed": frac[:, c], "n_runs": runs[:, c],
                                   "n_split_blocks": split if c == 2 else 0}))
 os.makedirs(a.out_dir, exist_ok=True)
-pd.concat(rows).to_csv(f"{a.out_dir}/gap2_silence_removal_scores.csv", index=False, lineterminator="\n")
+pd.concat(rows).to_csv(f"{a.out_dir}/{a.prefix}_silence_removal_scores.csv", index=False, lineterminator="\n")
 
 # b) riepilogo per modello x condizione; IC bootstrap appaiato (stessi indici per tutti)
 summ = []
@@ -121,7 +136,7 @@ for m, s in scores.items():
                      "n_exhausted": int(exh.sum()) if c == 2 else 0})
     print(f"{m}: bootstrap fatto", flush=True)
 summ = pd.DataFrame(summ).round(3)
-summ.to_csv(f"{a.out_dir}/gap2_silence_removal.csv", index=False, lineterminator="\n")
+summ.to_csv(f"{a.out_dir}/{a.prefix}_silence_removal.csv", index=False, lineterminator="\n")
 print(summ.to_string(index=False))
 
 # c) figura: ΔEER per modello, (b) e (c) con IC 95%
@@ -154,7 +169,8 @@ for sp in ("top", "right"):
 ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, 1.12), ncol=2)
 fig.tight_layout()
 os.makedirs(f"{a.out_dir}/figures", exist_ok=True)
-base = f"{a.out_dir}/figures/silence_removal_delta_eer"
+base = f"{a.out_dir}/figures/" + ("" if a.prefix == "gap2" else f"{a.prefix}_") + "silence_removal_delta_eer"
 fig.savefig(base + ".png", dpi=300, bbox_inches="tight")
 fig.savefig(base + ".pdf", bbox_inches="tight")
-print(f"salvati: {a.out_dir}/gap2_silence_removal_scores.csv, {a.out_dir}/gap2_silence_removal.csv, {base}.png/.pdf")
+print(f"salvati: {a.out_dir}/{a.prefix}_silence_removal_scores.csv, {a.out_dir}/{a.prefix}_silence_removal.csv, "
+      f"{base}.png/.pdf")
