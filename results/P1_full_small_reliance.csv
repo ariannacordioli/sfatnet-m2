@@ -1,0 +1,3 @@
+condition,class,voiced_%,unvoiced_%
+clean,real,77.35,22.65
+clean,fake,44.41,55.59

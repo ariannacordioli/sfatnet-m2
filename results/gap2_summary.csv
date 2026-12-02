@@ -1,0 +1,4 @@
+model,asv5_clean_EER,asv5_clean_AUC,asv5_codec_mean_EER,itw_EER,itw_AUC,for_EER,for_AUC
+baseline,8.97,96.81,39.06,48.77,51.69,51.81,45.62
+G2_control,12.7,94.31,40.38,47.16,52.44,46.01,57.22
+G2_vus,11.52,95.57,39.72,49.11,51.14,46.31,54.95
