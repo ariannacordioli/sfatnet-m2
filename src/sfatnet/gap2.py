@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import torch
 from sfatnet.data.preprocessing import load_fixed, fit_window
-from sfatnet.data.labels import silence_mask
+from sfatnet.data.labels import silence_mask, rms_db, low_energy
 from sfatnet.metrics import eer_auc
 from sfatnet.models.sfatnet4 import SFATNet4
 
@@ -192,3 +192,25 @@ def paired_bootstrap_delta(y, s_ref, s_new, n_boot=1000, seed=0):
             d[k] = eer_auc(y[i], s_new[i])[0] - eer_auc(y[i], s_ref[i])[0]
     lo, hi = np.nanpercentile(d, [2.5, 97.5])
     return float(lo), float(hi)
+
+
+# --- fase 3: analisi fuori dominio (In-the-Wild; poi FoR e TIMIT-TTS) ---
+
+@torch.no_grad()
+def ood_outputs(model, loader, dev, cfg, db):
+    """Uscite per file e per frame (scripts/dump_ood.py), nell'ordine del loader:
+    score (N,) float32 = P(fake); w (N, L) float16 = attenzione del pooling (la stessa di reliance_vus);
+    v_hat (N, L) int8 = voicing predetto (argmax con 3 classi, sigmoid >= 0.5 con 2);
+    sil (N, L) bool = bassa energia sulla finestra preprocessata (regola delle etichette, soglia db),
+    senza la precedenza del voiced: il silenzio di reliance_vus è sil & (v_hat != 1)."""
+    model.eval()
+    res = {k: [] for k in ("score", "w", "v_hat", "sil")}
+    for b in loader:
+        out = model(b["wav"].to(dev))
+        v = out["v_logit"]
+        v_hat = v.argmax(-1) if v.ndim == 3 else (torch.sigmoid(v) >= 0.5).long()
+        res["score"].append(torch.sigmoid(out["y_logit"]).float().cpu().numpy())
+        res["w"].append(out["w"].float().cpu().numpy().astype(np.float16))
+        res["v_hat"].append(v_hat.cpu().numpy().astype(np.int8))
+        res["sil"].append(low_energy(rms_db(b["wav"].numpy(), cfg), db))
+    return {k: np.concatenate(v) for k, v in res.items()}

@@ -3,6 +3,7 @@ data/raw/*
 data/processed/*
 data/manifests/*
 outputs/
+results/ood/
 *.pt
 *.pth
 *.ckpt
